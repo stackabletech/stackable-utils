@@ -258,6 +258,10 @@ def generate_manifests(args: argparse.Namespace) -> list[dict]:
         args, manifests
     )
     cluster_permissions = [(op_service_account["metadata"]["name"], op_cluster_role)]
+    op_role = find_op_role(args, manifests)
+    permissions = (
+        [(op_service_account["metadata"]["name"], op_role)] if op_role else []
+    )
     deployments = [op_deployment]
 
     related_images = generate_csv_related_images(
@@ -284,6 +288,7 @@ def generate_manifests(args: argparse.Namespace) -> list[dict]:
     csv = generate_csv(
         args,
         cluster_permissions,
+        permissions,
         deployments,
         related_images,
     )
@@ -319,6 +324,21 @@ def filter_op_objects(args: argparse.Namespace, manifests) -> tuple[dict, dict, 
     return tuple(result)
 
 
+def find_op_role(args: argparse.Namespace, manifests: list[dict]) -> dict | None:
+    """Returns the operator role, which only operators that need permissions in their own
+    namespace have (e.g. commons-operator).
+
+    Its RoleBinding is not needed, as OLM binds the role to the operator service account itself.
+    """
+    name = f"{args.op_name}-role"
+    return next(
+        filter(
+            lambda m: m["kind"] == "Role" and m["metadata"]["name"] == name, manifests
+        ),
+        None,
+    )
+
+
 def write_manifests(args: argparse.Namespace, manifests: list[dict]) -> None:
     """Write the manifests to the certification repository."""
     try:
@@ -333,6 +353,7 @@ def write_manifests(args: argparse.Namespace, manifests: list[dict]) -> None:
         # - config maps
         # The other objects are embedded in the CSV. These are:
         # - the operator cluster role (N.B. some products have more than one cluster role e.g. HDFS)
+        # - the operator role, if any (its RoleBinding is created by OLM)
         # - the operator deployment
         for m in manifests:
             dest_file = None
@@ -374,6 +395,7 @@ def write_manifests(args: argparse.Namespace, manifests: list[dict]) -> None:
 def generate_csv(
     args: argparse.Namespace,
     cluster_permissions: list[tuple[str, dict]],
+    permissions: list[tuple[str, dict]],
     deployments: list[dict],
     related_images: list[dict[str, str]],
 ) -> dict:
@@ -419,6 +441,15 @@ def generate_csv(
             "rules": cluster_role["rules"],
         }
         for service_account, cluster_role in cluster_permissions
+    ]
+    # OLM grants these in the operator namespace, or cluster-wide if the OperatorGroup targets
+    # all namespaces.
+    result["spec"]["install"]["spec"]["permissions"] = [
+        {
+            "serviceAccountName": service_account,
+            "rules": role["rules"],
+        }
+        for service_account, role in permissions
     ]
     ### 4. Add deployments
     result["spec"]["install"]["spec"]["deployments"] = [
