@@ -329,14 +329,16 @@ def find_op_role(args: argparse.Namespace, manifests: list[dict]) -> dict | None
     namespace have (e.g. commons-operator).
 
     Its RoleBinding is not needed, as OLM binds the role to the operator service account itself.
+    Any other Role would be dropped silently, so it is rejected instead.
     """
     name = f"{args.op_name}-role"
-    return next(
-        filter(
-            lambda m: m["kind"] == "Role" and m["metadata"]["name"] == name, manifests
-        ),
-        None,
-    )
+    roles = [m for m in manifests if m["kind"] == "Role"]
+    unexpected = [r["metadata"]["name"] for r in roles if r["metadata"]["name"] != name]
+    if unexpected:
+        raise ManifestException(
+            f"Unexpected Roles {unexpected} in Helm templates, only '{name}' is embedded in the CSV"
+        )
+    return roles[0] if roles else None
 
 
 def write_manifests(args: argparse.Namespace, manifests: list[dict]) -> None:
@@ -442,8 +444,8 @@ def generate_csv(
         }
         for service_account, cluster_role in cluster_permissions
     ]
-    # OLM grants these in the operator namespace, or cluster-wide if the OperatorGroup targets
-    # all namespaces.
+    # OLM creates these as a Role in the operator namespace and copies it into every namespace the
+    # OperatorGroup targets. For an AllNamespaces OperatorGroup it creates a ClusterRole instead.
     result["spec"]["install"]["spec"]["permissions"] = [
         {
             "serviceAccountName": service_account,

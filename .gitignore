@@ -4,6 +4,7 @@ olm/catalog/
 olm/subscriptions/
 olm/catalog-source.yaml
 stackable-bcrypt/target
+__pycache__/
 
 # Nix stuff
 .envrc
