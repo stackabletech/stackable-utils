@@ -189,7 +189,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def cli_validate_openshift_range(cli_arg: str) -> str:
-    if not re.match(r"^v4\.\d{2}-v4\.\d{2}$", cli_arg):
+    if not re.match(r"^v\d+\.\d+-v\d+\.\d+$", cli_arg):
         raise argparse.ArgumentTypeError(
             "Invalid OpenShift version range. Example: v4.11-v4.13"
         )
